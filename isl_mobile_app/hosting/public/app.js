@@ -308,52 +308,130 @@ const spokenIslBox = document.getElementById("spokenIslBox");
 const spokenIslCards = document.getElementById("spokenIslCards");
 const spokenIslDesc = document.getElementById("spokenIslDesc");
 
+const EASY_ISL_HOWTO = {
+  A: "2 Hands: Both Thumbs UP, touch thumb tips together.",
+  B: "2 Hands: Both hands make an 'O' circle (Thumb + Index), hold side-by-side.",
+  C: "1 Hand: Curve Thumb + Index into a 'C' shape (other 3 fingers closed).",
+  D: "2 Hands: Left Index UP, Right Thumb + Index 'L' touching left fingertip.",
+  E: "2 Hands: Both Index fingers UP, touch their tips together.",
+  F: "2 Hands: Both hands show Index + Middle (2 fingers), cross them close.",
+  G: "2 Hands: Both hands in Closed Fists, hold together.",
+  H: "2 Hands: One Open Palm (5 fingers) + one Flat Palm (4 fingers, thumb tucked).",
+  I: "1 Hand: Only Index finger UP (other fingers closed).",
+  J: "2 Hands: One Index finger UP + other Open Palm (5 fingers) apart.",
+  K: "2 Hands: One Index finger UP + other Thumb + Index 'L' apart.",
+  L: "1 Hand: Thumb + Index UP in an 'L' shape (other 3 closed).",
+  M: "2 Hands: Three fingers (Index+Middle+Ring) + other Open Palm (5 fingers).",
+  N: "2 Hands: Two fingers (Index+Middle) + other Open Palm (5 fingers).",
+  O: "1 Hand: Touch Thumb tip to Index tip to make an 'O' (other 3 closed).",
+  P: "2 Hands: One hand 'O' circle + other hand Index finger UP.",
+  Q: "2 Hands: One hand 'O' circle + other hand Closed Fist.",
+  R: "2 Hands: Touch one Index fingertip to the center of the other Open Palm.",
+  S: "2 Hands: Both Pinky fingers UP (other fingers closed).",
+  T: "2 Hands: Touch one Index fingertip to the base of the other 'L' Index.",
+  U: "2 Hands: Both hands show Index + Middle (2 fingers) side-by-side.",
+  V: "1 Hand: Index + Middle fingers UP in a 'V' (Peace sign).",
+  W: "2 Hands: Both Open Palms (5 fingers) held slightly apart.",
+  X: "2 Hands: Both Index fingers UP, held crossed/apart.",
+  Y: "2 Hands: One Index UP + other Thumb & Pinky UP.",
+  Z: "2 Hands: Both 4-finger Flat Palms (thumb tucked) angled together.",
+  HELLO: "1 Hand: Open Palm with all 5 fingers UP.",
+  NAMASTE: "2 Hands: Both Open Palms pressed together (fingertips touching).",
+  "THANK YOU": "1 Hand: Thumb + Index + Middle + Ring UP (Pinky tucked).",
+  PLEASE: "1 Hand: Index + Pinky UP (rock/horns shape).",
+  SORRY: "1 Hand: Only Pinky finger UP.",
+  HELP: "2 Hands: One Closed Fist + one Open Palm (5 fingers).",
+  DOCTOR: "2 Hands: Two fingers (Index+Middle) touching other hand's wrist.",
+  STOP: "1 Hand: Four fingers UP with Thumb tucked in.",
+  WATER: "1 Hand: Index + Middle + Ring UP (3 middle fingers).",
+  FOOD: "1 Hand: Thumb + Index + Middle UP.",
+  "CALL ME": "1 Hand: Thumb + Pinky UP (phone shape).",
+  "I LOVE YOU": "1 Hand: Thumb + Index + Pinky UP.",
+  YES: "1 Hand: Thumbs UP (only Thumb out).",
+  "THUMBS DOWN": "1 Hand: Thumb pointing DOWN.",
+  NO: "1 Hand: Closed Fist (all fingers closed).",
+};
+
 async function showPossibleGesturesForSpeech(spokenText) {
   await loadDictionary();
-  const words = (spokenText || "")
-    .toUpperCase()
-    .replace(/[^A-Z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
+  const raw = (spokenText || "").trim();
+  if (!raw) return;
 
+  const upper = raw.toUpperCase().replace(/[^A-Z0-9\s]/g, " ");
+  const words = upper.split(/\s+/).filter(Boolean);
   if (words.length === 0) return;
 
-  const matched = [];
-  const fullUpper = spokenText.trim().toUpperCase();
+  const steps = [];
 
-  for (const sign of dictionaryData) {
-    if (sign.code.includes(" ") && fullUpper.includes(sign.code)) {
-      matched.push(sign);
+  // 1. Check user's custom saved signs first (case-insensitive)
+  const customKeys = Object.keys(classifier.customSigns || {});
+  const matchedCustom = customKeys.find((k) => upper.includes(k.toUpperCase()));
+  if (matchedCustom) {
+    steps.push({
+      code: matchedCustom,
+      hands: "Custom",
+      how: "Use your saved custom hand pose for this sign.",
+    });
+  }
+
+  // 2. Check multi-word official phrases
+  let remaining = upper;
+  for (const phrase of ["THANK YOU", "I LOVE YOU", "CALL ME", "THUMBS DOWN"]) {
+    if (remaining.includes(phrase)) {
+      const sign = dictionaryData.find((s) => s.code === phrase);
+      steps.push({
+        code: phrase,
+        hands: `${sign ? sign.hands : 1}H`,
+        how: EASY_ISL_HOWTO[phrase] || (sign ? sign.description : ""),
+      });
+      remaining = remaining.replaceAll(phrase, " ");
     }
   }
 
-  for (const w of words) {
+  // 3. Match individual words or spell letter-by-letter so user can reproduce exact text
+  for (const w of remaining.split(/\s+/).filter(Boolean)) {
     const exact = dictionaryData.find((s) => s.code === w);
     if (exact) {
-      if (!matched.some((m) => m.code === exact.code)) matched.push(exact);
-    } else if (w.length <= 8) {
-      for (const ch of w) {
+      steps.push({
+        code: exact.code,
+        hands: `${exact.hands}H`,
+        how: EASY_ISL_HOWTO[exact.code] || exact.description,
+      });
+    } else {
+      for (const ch of w.slice(0, 10)) {
         const letter = dictionaryData.find((s) => s.code === ch);
-        if (letter) matched.push(letter);
+        if (letter) {
+          steps.push({
+            code: letter.code,
+            hands: `${letter.hands}H`,
+            how: EASY_ISL_HOWTO[letter.code] || letter.description,
+          });
+        }
       }
     }
   }
 
-  if (matched.length === 0) return;
+  if (steps.length === 0) return;
 
   spokenIslBox.classList.remove("hidden");
   spokenIslCards.innerHTML = "";
-  spokenIslDesc.textContent = `${matched[0].code} (${matched[0].hands}H): ${matched[0].description}`;
+  spokenIslDesc.textContent = "Do these steps in order in front of the camera to spell/speak the same thing back:";
 
-  matched.slice(0, 10).forEach((sign) => {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "isl-gesture-chip";
-    chip.innerHTML = `<strong>${sign.code}</strong> (${sign.hands}H)`;
-    chip.addEventListener("click", () => {
-      spokenIslDesc.textContent = `${sign.code} (${sign.hands}H): ${sign.description}`;
+  steps.slice(0, 12).forEach((step, idx) => {
+    const card = document.createElement("div");
+    card.className = "isl-step-card";
+    card.innerHTML = `
+      <div class="isl-step-head">
+        <span class="isl-step-num">Step ${idx + 1}</span>
+        <span class="isl-step-word">${step.code}</span>
+        <span class="isl-step-hands">${step.hands}</span>
+      </div>
+      <div class="isl-step-how">${step.how}</div>
+    `;
+    card.addEventListener("click", () => {
+      spokenIslDesc.textContent = `Step ${idx + 1} (${step.code}): ${step.how}`;
     });
-    spokenIslCards.appendChild(chip);
+    spokenIslCards.appendChild(card);
   });
 }
 
@@ -481,6 +559,10 @@ async function handleManualText() {
 }
 
 manualSendBtn.addEventListener("click", handleManualText);
+manualTextInput.addEventListener("input", () => {
+  const txt = manualTextInput.value.trim();
+  if (txt) showPossibleGesturesForSpeech(txt);
+});
 manualTextInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleManualText();
 });
