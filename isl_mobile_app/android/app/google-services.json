@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "102337450458",
+    "project_id": "handspeak-isl",
+    "storage_bucket": "handspeak-isl.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:102337450458:android:007687d9d2e31e76e2f0e3",
+        "android_client_info": {
+          "package_name": "com.handspeak.handspeak_isl"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDk-ou0R4o3fOhJA270dvXSI7me22BkrQU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

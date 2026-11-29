@@ -1,0 +1,23 @@
+# Python / Desktop
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+hec/data/
+
+# Flutter / Dart / Android / iOS
+**/build/
+**/.dart_tool/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.packages
+**/android/.gradle/
+**/android/captures/
+**/android/local.properties
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/ephemeral/
+**/.idea/
+*.iml
+firebase-debug.log
+.firebase/
