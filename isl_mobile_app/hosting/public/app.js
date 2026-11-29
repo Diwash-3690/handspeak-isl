@@ -106,6 +106,9 @@ const speakSentenceBtn = document.getElementById("speakSentenceBtn");
 const undoWordBtn = document.getElementById("undoWordBtn");
 const clearSentenceBtn = document.getElementById("clearSentenceBtn");
 const sttBtn = document.getElementById("sttBtn");
+const sttStatus = document.getElementById("sttStatus");
+const manualTextInput = document.getElementById("manualTextInput");
+const manualSendBtn = document.getElementById("manualSendBtn");
 
 const dictModal = document.getElementById("dictModal");
 const closeDictBtn = document.getElementById("closeDictBtn");
@@ -230,20 +233,27 @@ function subscribeMessages(uid) {
     orderBy("createdAt", "desc"),
     limit(40)
   );
-  unsubscribeMessages = onSnapshot(q, (snap) => {
-    const items = [];
-    snap.forEach((d) => items.push(d.data()));
-    items.reverse();
-    transcriptEl.innerHTML = "";
-    if (items.length === 0) {
-      addLocalMessage("system", "No messages yet. Start the camera or speak to begin.");
-      return;
+  unsubscribeMessages = onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      const items = [];
+      snap.forEach((d) => items.push(d.data()));
+      items.reverse();
+      transcriptEl.innerHTML = "";
+      if (items.length === 0) {
+        addLocalMessage("system", "No messages yet. Start the camera or speak to begin.");
+        return;
+      }
+      for (const item of items) {
+        const cls = item.speaker === "VOICE" ? "voice" : "sign";
+        addLocalMessage(cls, `[${item.speaker}] ${item.text}`);
+      }
+    },
+    (err) => {
+      addLocalMessage("system", `Cloud sync error: ${err.message}`);
     }
-    for (const item of items) {
-      const cls = item.speaker === "VOICE" ? "voice" : "sign";
-      addLocalMessage(cls, `[${item.speaker}] ${item.text}`);
-    }
-  });
+  );
 }
 
 function addLocalMessage(type, text) {
@@ -255,6 +265,9 @@ function addLocalMessage(type, text) {
 }
 
 async function logCloudMessage(speaker, text) {
+  const cls = speaker === "VOICE" ? "voice" : "sign";
+  // Always show immediately in UI even if Firestore is offline or slow
+  addLocalMessage(cls, `[${speaker}] ${text}`);
   if (!currentUser) return;
   try {
     await addDoc(collection(db, "users", currentUser.uid, "messages"), {
@@ -262,8 +275,8 @@ async function logCloudMessage(speaker, text) {
       text,
       createdAt: serverTimestamp(),
     });
-  } catch (_) {
-    addLocalMessage(speaker === "VOICE" ? "voice" : "sign", `[${speaker}] ${text}`);
+  } catch (err) {
+    addLocalMessage("system", `Saved locally (Firestore: ${err.code || err.message})`);
   }
 }
 
@@ -272,6 +285,7 @@ function speak(text) {
   const cleaned = (text || "").trim();
   if (!cleaned || muteChk.checked || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
+  window.speechSynthesis.resume();
   const utter = new SpeechSynthesisUtterance(cleaned);
   utter.lang = "en-IN";
   utter.rate = 0.98;
@@ -288,6 +302,7 @@ const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null;
 let listening = false;
 let shouldKeepListening = false;
+let sttLang = "en-IN";
 
 const spokenIslBox = document.getElementById("spokenIslBox");
 const spokenIslCards = document.getElementById("spokenIslCards");
@@ -306,14 +321,12 @@ async function showPossibleGesturesForSpeech(spokenText) {
   const matched = [];
   const fullUpper = spokenText.trim().toUpperCase();
 
-  // Check multi-word phrases first (e.g. "THANK YOU", "I LOVE YOU", "CALL ME")
   for (const sign of dictionaryData) {
     if (sign.code.includes(" ") && fullUpper.includes(sign.code)) {
       matched.push(sign);
     }
   }
 
-  // Check individual words, or fingerspell A-Z if no whole-word match
   for (const w of words) {
     const exact = dictionaryData.find((s) => s.code === w);
     if (exact) {
@@ -344,15 +357,23 @@ async function showPossibleGesturesForSpeech(spokenText) {
   });
 }
 
+function setSttButtonIdle(statusMsg = "Mic idle") {
+  listening = false;
+  sttBtn.textContent = "🎙 Voice → Text (Listen)";
+  sttBtn.classList.remove("btn-danger");
+  sttBtn.classList.add("btn-blue");
+  sttStatus.textContent = statusMsg;
+}
+
 sttBtn.addEventListener("click", () => {
   if (!SpeechRec) {
-    alert("Speech-to-Text is not supported in this browser. Try Chrome or Edge.");
+    setSttButtonIdle("Unsupported in this browser (use Chrome/Edge or type below)");
     return;
   }
   if (shouldKeepListening && recognition) {
     shouldKeepListening = false;
     recognition.stop();
-    sttBtn.textContent = "🎙 Voice → Text (Listen)";
+    setSttButtonIdle("Mic stopped");
     return;
   }
 
@@ -363,16 +384,17 @@ sttBtn.addEventListener("click", () => {
 function startContinuousRecognition() {
   if (!shouldKeepListening) return;
   recognition = new SpeechRec();
-  recognition.lang = "en-IN";
+  recognition.lang = sttLang;
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
 
   recognition.onstart = () => {
     listening = true;
-    sttBtn.textContent = "⏹ Listening... (Tap to stop)";
+    sttBtn.textContent = "⏹ Stop Listening";
     sttBtn.classList.remove("btn-blue");
     sttBtn.classList.add("btn-danger");
+    sttStatus.textContent = `Listening (${sttLang})... speak now`;
   };
 
   recognition.onresult = async (event) => {
@@ -382,50 +404,86 @@ function startContinuousRecognition() {
       const text = (res[0]?.transcript || "").trim();
       if (!text) continue;
       if (res.isFinal) {
+        sttStatus.textContent = `Heard: "${text}"`;
         sentenceBuilder.addWord(text);
         refreshSentence();
-        showPossibleGesturesForSpeech(text);
+        await showPossibleGesturesForSpeech(text);
         await logCloudMessage("VOICE", text);
       } else {
         interimText += (interimText ? " " : "") + text;
       }
     }
     if (interimText) {
-      sentenceText.textContent = `Listening: ${interimText}`;
+      sttStatus.textContent = `Hearing: "${interimText}"`;
+      sentenceText.textContent = interimText;
       showPossibleGesturesForSpeech(interimText);
     }
   };
 
   recognition.onerror = (event) => {
-    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-      shouldKeepListening = false;
-      alert("Microphone permission was blocked. Please allow microphone access in your browser.");
-    } else if (event.error === "audio-capture") {
-      shouldKeepListening = false;
-      alert("No microphone was found on this device.");
+    const err = event.error || "unknown";
+    if (err === "language-not-supported" && sttLang !== "en-US") {
+      sttLang = "en-US";
+      sttStatus.textContent = "Switching to en-US...";
+      return;
     }
+    if (err === "no-speech") {
+      sttStatus.textContent = "Listening... (no speech detected yet)";
+      return;
+    }
+    if (err === "not-allowed" || err === "service-not-allowed") {
+      shouldKeepListening = false;
+      setSttButtonIdle("Mic permission denied");
+      return;
+    }
+    if (err === "audio-capture") {
+      shouldKeepListening = false;
+      setSttButtonIdle("No microphone detected");
+      return;
+    }
+    if (err === "network") {
+      shouldKeepListening = false;
+      setSttButtonIdle("Browser speech service blocked/offline — use Chrome or type below");
+      return;
+    }
+    shouldKeepListening = false;
+    setSttButtonIdle(`Speech error: ${err}`);
   };
 
   recognition.onend = () => {
     listening = false;
     if (shouldKeepListening) {
-      // Keep listening continuously until the user taps Stop
       setTimeout(() => {
         if (shouldKeepListening) startContinuousRecognition();
-      }, 200);
-    } else {
-      sttBtn.textContent = "🎙 Voice → Text (Listen)";
-      sttBtn.classList.remove("btn-danger");
-      sttBtn.classList.add("btn-blue");
+      }, 250);
+    } else if (sttBtn.classList.contains("btn-danger")) {
+      setSttButtonIdle("Mic stopped");
     }
   };
 
   try {
     recognition.start();
-  } catch (_) {
+  } catch (err) {
     shouldKeepListening = false;
+    setSttButtonIdle(`Cannot start mic: ${err.message}`);
   }
 }
+
+async function handleManualText() {
+  const txt = manualTextInput.value.trim();
+  if (!txt) return;
+  manualTextInput.value = "";
+  sentenceBuilder.addWord(txt);
+  refreshSentence();
+  await showPossibleGesturesForSpeech(txt);
+  await logCloudMessage("VOICE", txt);
+  speak(txt);
+}
+
+manualSendBtn.addEventListener("click", handleManualText);
+manualTextInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleManualText();
+});
 
 // ── Sentence Builder & Quick Phrases ─────────────────────────────────────────
 function refreshSentence() {

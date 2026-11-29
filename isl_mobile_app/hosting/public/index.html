@@ -136,7 +136,14 @@
         <button class="chip-btn quick-phrase" type="button">Thank you</button>
       </div>
 
-      <button id="sttBtn" class="btn btn-blue btn-full" type="button">🎙 Voice → Text (Listen)</button>
+      <div class="controls-row">
+        <button id="sttBtn" class="btn btn-blue" type="button">🎙 Voice → Text (Listen)</button>
+        <span id="sttStatus" class="hud-meta">Mic idle</span>
+      </div>
+      <div class="controls-row">
+        <input id="manualTextInput" type="text" placeholder="Or type spoken text to see ISL gestures &amp; speak..." />
+        <button id="manualSendBtn" class="btn btn-secondary" type="button">Send</button>
+      </div>
     </section>
   </main>
 
