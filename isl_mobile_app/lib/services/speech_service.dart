@@ -45,10 +45,13 @@ class MobileSpeechService {
     if (!_sttInitialized) return false;
 
     await _stt.listen(
-      localeId: 'en_IN',
       onResult: (res) => onResult(res.recognizedWords, res.finalResult),
-      listenFor: const Duration(seconds: 12),
-      pauseFor: const Duration(seconds: 3),
+      listenOptions: stt.SpeechListenOptions(
+        localeId: 'en_IN',
+        listenFor: const Duration(seconds: 60),
+        pauseFor: const Duration(seconds: 6),
+        partialResults: true,
+      ),
     );
     return true;
   }

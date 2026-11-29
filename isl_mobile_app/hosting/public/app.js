@@ -287,39 +287,145 @@ muteChk.addEventListener("change", () => {
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null;
 let listening = false;
+let shouldKeepListening = false;
+
+const spokenIslBox = document.getElementById("spokenIslBox");
+const spokenIslCards = document.getElementById("spokenIslCards");
+const spokenIslDesc = document.getElementById("spokenIslDesc");
+
+async function showPossibleGesturesForSpeech(spokenText) {
+  await loadDictionary();
+  const words = (spokenText || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (words.length === 0) return;
+
+  const matched = [];
+  const fullUpper = spokenText.trim().toUpperCase();
+
+  // Check multi-word phrases first (e.g. "THANK YOU", "I LOVE YOU", "CALL ME")
+  for (const sign of dictionaryData) {
+    if (sign.code.includes(" ") && fullUpper.includes(sign.code)) {
+      matched.push(sign);
+    }
+  }
+
+  // Check individual words, or fingerspell A-Z if no whole-word match
+  for (const w of words) {
+    const exact = dictionaryData.find((s) => s.code === w);
+    if (exact) {
+      if (!matched.some((m) => m.code === exact.code)) matched.push(exact);
+    } else if (w.length <= 8) {
+      for (const ch of w) {
+        const letter = dictionaryData.find((s) => s.code === ch);
+        if (letter) matched.push(letter);
+      }
+    }
+  }
+
+  if (matched.length === 0) return;
+
+  spokenIslBox.classList.remove("hidden");
+  spokenIslCards.innerHTML = "";
+  spokenIslDesc.textContent = `${matched[0].code} (${matched[0].hands}H): ${matched[0].description}`;
+
+  matched.slice(0, 10).forEach((sign) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "isl-gesture-chip";
+    chip.innerHTML = `<strong>${sign.code}</strong> (${sign.hands}H)`;
+    chip.addEventListener("click", () => {
+      spokenIslDesc.textContent = `${sign.code} (${sign.hands}H): ${sign.description}`;
+    });
+    spokenIslCards.appendChild(chip);
+  });
+}
 
 sttBtn.addEventListener("click", () => {
   if (!SpeechRec) {
     alert("Speech-to-Text is not supported in this browser. Try Chrome or Edge.");
     return;
   }
-  if (listening && recognition) {
+  if (shouldKeepListening && recognition) {
+    shouldKeepListening = false;
     recognition.stop();
+    sttBtn.textContent = "🎙 Voice → Text (Listen)";
     return;
   }
+
+  shouldKeepListening = true;
+  startContinuousRecognition();
+});
+
+function startContinuousRecognition() {
+  if (!shouldKeepListening) return;
   recognition = new SpeechRec();
   recognition.lang = "en-IN";
-  recognition.interimResults = false;
+  recognition.continuous = true;
+  recognition.interimResults = true;
   recognition.maxAlternatives = 1;
 
   recognition.onstart = () => {
     listening = true;
-    sttBtn.textContent = "Listening... (Tap to stop)";
+    sttBtn.textContent = "⏹ Listening... (Tap to stop)";
+    sttBtn.classList.remove("btn-blue");
+    sttBtn.classList.add("btn-danger");
   };
+
   recognition.onresult = async (event) => {
-    const text = event.results[0]?.[0]?.transcript?.trim();
-    if (text) await logCloudMessage("VOICE", text);
+    let interimText = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const res = event.results[i];
+      const text = (res[0]?.transcript || "").trim();
+      if (!text) continue;
+      if (res.isFinal) {
+        sentenceBuilder.addWord(text);
+        refreshSentence();
+        showPossibleGesturesForSpeech(text);
+        await logCloudMessage("VOICE", text);
+      } else {
+        interimText += (interimText ? " " : "") + text;
+      }
+    }
+    if (interimText) {
+      sentenceText.textContent = `Listening: ${interimText}`;
+      showPossibleGesturesForSpeech(interimText);
+    }
   };
-  recognition.onerror = () => {
-    listening = false;
-    sttBtn.textContent = "🎙 Voice → Text (Listen)";
+
+  recognition.onerror = (event) => {
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      shouldKeepListening = false;
+      alert("Microphone permission was blocked. Please allow microphone access in your browser.");
+    } else if (event.error === "audio-capture") {
+      shouldKeepListening = false;
+      alert("No microphone was found on this device.");
+    }
   };
+
   recognition.onend = () => {
     listening = false;
-    sttBtn.textContent = "🎙 Voice → Text (Listen)";
+    if (shouldKeepListening) {
+      // Keep listening continuously until the user taps Stop
+      setTimeout(() => {
+        if (shouldKeepListening) startContinuousRecognition();
+      }, 200);
+    } else {
+      sttBtn.textContent = "🎙 Voice → Text (Listen)";
+      sttBtn.classList.remove("btn-danger");
+      sttBtn.classList.add("btn-blue");
+    }
   };
-  recognition.start();
-});
+
+  try {
+    recognition.start();
+  } catch (_) {
+    shouldKeepListening = false;
+  }
+}
 
 // ── Sentence Builder & Quick Phrases ─────────────────────────────────────────
 function refreshSentence() {
