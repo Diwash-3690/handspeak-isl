@@ -308,6 +308,39 @@ const spokenIslBox = document.getElementById("spokenIslBox");
 const spokenIslCards = document.getElementById("spokenIslCards");
 const spokenIslDesc = document.getElementById("spokenIslDesc");
 
+let practiceTargetPhrase = "";
+let practiceSteps = [];
+let practiceIndex = 0;
+
+function renderPracticeSteps() {
+  spokenIslCards.innerHTML = "";
+  practiceSteps.forEach((step, idx) => {
+    const isDone = idx < practiceIndex;
+    const isActive = idx === practiceIndex;
+    const card = document.createElement("div");
+    card.className = `isl-step-card${isDone ? " done" : ""}${isActive ? " active" : ""}`;
+    card.innerHTML = `
+      <div class="isl-step-head">
+        <span class="isl-step-num">${isDone ? "✓ Done" : `Step ${idx + 1}`}</span>
+        <span class="isl-step-word">${step.code}</span>
+        <span class="isl-step-hands">${step.hands}</span>
+      </div>
+      <div class="isl-step-how">${step.how}</div>
+    `;
+    card.addEventListener("click", () => {
+      spokenIslDesc.textContent = `Step ${idx + 1} (${step.code}): ${step.how}`;
+    });
+    spokenIslCards.appendChild(card);
+  });
+
+  if (practiceIndex < practiceSteps.length) {
+    const cur = practiceSteps[practiceIndex];
+    spokenIslDesc.textContent = `Next: Step ${practiceIndex + 1} (${cur.code}) — ${cur.how}`;
+  } else if (practiceSteps.length > 0) {
+    spokenIslDesc.textContent = `✓ All steps completed! Whole phrase: "${practiceTargetPhrase}"`;
+  }
+}
+
 const EASY_ISL_HOWTO = {
   A: "2 Hands: Both Thumbs UP, touch thumb tips together.",
   B: "2 Hands: Both hands make an 'O' circle (Thumb + Index), hold side-by-side.",
@@ -413,26 +446,12 @@ async function showPossibleGesturesForSpeech(spokenText) {
 
   if (steps.length === 0) return;
 
-  spokenIslBox.classList.remove("hidden");
-  spokenIslCards.innerHTML = "";
-  spokenIslDesc.textContent = "Do these steps in order in front of the camera to spell/speak the same thing back:";
+  practiceTargetPhrase = raw;
+  practiceSteps = steps.slice(0, 12);
+  practiceIndex = 0;
 
-  steps.slice(0, 12).forEach((step, idx) => {
-    const card = document.createElement("div");
-    card.className = "isl-step-card";
-    card.innerHTML = `
-      <div class="isl-step-head">
-        <span class="isl-step-num">Step ${idx + 1}</span>
-        <span class="isl-step-word">${step.code}</span>
-        <span class="isl-step-hands">${step.hands}</span>
-      </div>
-      <div class="isl-step-how">${step.how}</div>
-    `;
-    card.addEventListener("click", () => {
-      spokenIslDesc.textContent = `Step ${idx + 1} (${step.code}): ${step.how}`;
-    });
-    spokenIslCards.appendChild(card);
-  });
+  spokenIslBox.classList.remove("hidden");
+  renderPracticeSteps();
 }
 
 function setSttButtonIdle(statusMsg = "Mic idle") {
@@ -713,10 +732,29 @@ async function detectLoop() {
     holdBar.style.width = `${Math.round(debouncer.progress * 100)}%`;
 
     if (triggered) {
-      sentenceBuilder.addWord(triggered);
-      refreshSentence();
-      if (autoSpeakChk.checked) speak(triggered);
-      logCloudMessage("SIGN", triggered);
+      if (practiceSteps.length > 0 && practiceIndex < practiceSteps.length) {
+        const expected = practiceSteps[practiceIndex].code.toUpperCase();
+        if (triggered.toUpperCase() === expected) {
+          practiceIndex += 1;
+          renderPracticeSteps();
+          if (practiceIndex >= practiceSteps.length) {
+            const completed = practiceTargetPhrase;
+            sentenceBuilder.addWord(completed);
+            refreshSentence();
+            if (autoSpeakChk.checked) speak(completed);
+            logCloudMessage("SIGN", completed);
+          } else if (autoSpeakChk.checked) {
+            speak(triggered);
+          }
+        } else {
+          detectedMeta.textContent = `Got ${triggered} • Need ${expected} (Step ${practiceIndex + 1})`;
+        }
+      } else {
+        sentenceBuilder.addWord(triggered);
+        refreshSentence();
+        if (autoSpeakChk.checked) speak(triggered);
+        logCloudMessage("SIGN", triggered);
+      }
     }
   }
 
